@@ -1,6 +1,6 @@
 import { decodeAddress, encodeAddress } from '@polkadot/keyring'
 import { u8aToHex } from '@polkadot/util'
-import { padHex, toHex } from 'viem'
+import { isAddress, padHex, toHex } from 'viem'
 import axios, { AxiosError } from 'axios'
 
 export interface Network {
@@ -230,9 +230,10 @@ export function checkForUndefinedVariables<T extends any[]>(
   })
 }
 
-// isAddress
-export const isETHAddress = (address: string): boolean =>
-  address.startsWith('0x') && address.length === 42
+// 20 bytes of hex; a mixed-case address must also match its EIP-55 checksum.
+// The xx chain and the relayer pass a recipient through unchecked, so a typo
+// that got past here would mint wXX to an address nobody controls.
+export const isETHAddress = (address: string): boolean => isAddress(address)
 
 type NestedObject = {
   [key: string]: any

@@ -1,7 +1,7 @@
 import { createWeb3Modal } from '@web3modal/wagmi/react'
 import { coinbaseWallet, injected, walletConnect } from 'wagmi/connectors'
 import { createConfig } from 'wagmi'
-import { http, defineChain } from 'viem'
+import { fallback, http, defineChain } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
 import { DAPP_NETWORK, ETH_API_URL } from '@/consts'
 
@@ -43,7 +43,13 @@ export const activeChain =
 export const wagmiConfig = createConfig({
   chains: [activeChain],
   transports: {
-    [mainnet.id]: http('https://eth.drpc.org'),
+    // Reads go through these, not the wallet. Free public endpoints fail now
+    // and then (rate limits per IP), so fall through to the next one.
+    [mainnet.id]: fallback([
+      http('https://eth.drpc.org'),
+      http('https://ethereum-rpc.publicnode.com'),
+      http('https://rpc.mevblocker.io')
+    ]),
     [sepolia.id]: http('https://ethereum-sepolia-rpc.publicnode.com'),
     [devChain.id]: http(httpUrl)
   },

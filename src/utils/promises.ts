@@ -29,7 +29,16 @@ export const describeWriteError = (error: unknown): string => {
     if (error.walk(e => e instanceof UserRejectedRequestError)) {
       return 'You rejected the transaction in your wallet.'
     }
-    if (error.walk(e => e instanceof InsufficientFundsError)) {
+    // Nodes word a lack of ETH two ways: "insufficient funds" (-32000), which
+    // viem maps, and "EVM error: OutOfFunds" (-32003), which it does not.
+    if (
+      error.walk(
+        e =>
+          e instanceof InsufficientFundsError ||
+          (e instanceof BaseError &&
+            /insufficient funds|outoffunds/i.test(e.details ?? ''))
+      )
+    ) {
       return 'Not enough ETH to cover the fee and gas.'
     }
     // viem also files a plain -32603 under "reverted" (wallets report reverts

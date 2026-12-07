@@ -104,7 +104,7 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
   const [gasPrice, setGasPrice] = useState<number>()
   const [fees, setFees] = useState<string>('0')
   const [feesError, setFeesError] = useState<string | undefined>()
-  const [resetting, setResetting] = useState<boolean>(false)
+  const [retrying, setRetrying] = useState<boolean>(false)
 
   // Check screen checkpoints
   const isMobile = useMediaQuery(theme.breakpoints.down('tablet'))
@@ -185,7 +185,8 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
   const {
     data: wrappedXXAllowanceData,
     isError: wrappedXXAllowanceError,
-    isLoading: wrappedXXAllowanceLoading
+    isLoading: wrappedXXAllowanceLoading,
+    refetch: refetchAllowance
   } = useReadContract({
     address: WRAPPED_XX_ADDRESS,
     abi: contracts.ierc20Abi,
@@ -300,20 +301,43 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
   }, [ethLoading, wrappedXXLoading, wrappedXXAllowanceLoading, feeLoading])
 
   // Update error state
+  // A failed refresh keeps the last value it read; only a read that never
+  // succeeded blocks the form.
   const errorState = useMemo(() => {
     switch (true) {
-      case ethError:
+      case ethError && ethData === undefined:
         return 'Error fetching ETH balance'
-      case wrappedXXError:
+      case wrappedXXError && wrappedXXData === undefined:
         return 'Error fetching Wrapped XX balance'
-      case wrappedXXAllowanceError:
+      case wrappedXXAllowanceError && wrappedXXAllowanceData === undefined:
         return 'Error fetching Wrapped XX allowance'
-      case feeError:
+      case feeError && feeData === undefined:
         return 'Error fetching network fees'
       default:
         return ''
     }
-  }, [ethError, wrappedXXError, wrappedXXAllowanceError, feeError])
+  }, [
+    ethError,
+    ethData,
+    wrappedXXError,
+    wrappedXXData,
+    wrappedXXAllowanceError,
+    wrappedXXAllowanceData,
+    feeError,
+    feeData
+  ])
+
+  // Retry the reads behind the error box. Never touches a transfer in progress.
+  const retryReads = useCallback(async () => {
+    setRetrying(true)
+    await Promise.allSettled([
+      refetchFees(),
+      refetchBalance(),
+      refetchWrappedXX(),
+      refetchAllowance()
+    ])
+    setRetrying(false)
+  }, [refetchFees, refetchBalance, refetchWrappedXX, refetchAllowance])
 
   // Check if transfer is allowed
   useEffect(() => {
@@ -348,14 +372,10 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
 
   // Reset
   const reset = useCallback(() => {
-    setResetting(true)
     resetInput()
     setRecipient('')
     setRecipientError(undefined)
     dispatch(actions.resetTxDetails(address))
-    setTimeout(() => {
-      setResetting(false)
-    }, 2000)
   }, [address, dispatch, resetInput])
 
   // Restore transaction from local storage and set values if transfer ongoing
@@ -451,10 +471,10 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
             Error
           </Typography>
           <Typography>{errorState}</Typography>
-          {resetting ? (
+          {retrying ? (
             <CircularProgress size={24} />
           ) : (
-            <StyledButton onClick={reset}>Retry</StyledButton>
+            <StyledButton onClick={retryReads}>Retry</StyledButton>
           )}
         </Stack>
       </ModalWrapper>

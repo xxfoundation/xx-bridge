@@ -52,6 +52,10 @@ import { RootState } from '@/plugins/redux/types'
 import { actions } from '@/plugins/redux/reducers'
 import { State } from './ProgressBar/XXToETH'
 
+// The fee check runs on values read from Ethereum. Older than this, they are
+// not trusted for starting a transfer (they refresh every block, about 12 s).
+const ETH_READS_MAX_AGE_MS = 90 * 1000
+
 interface XXToETHProps {
   ethPrice?: string
   xxPrice?: string
@@ -80,7 +84,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   const [xxFeeValue, setXXFeeValue] = useState<BN>(BN_ZERO)
   const [xxFee, setXXFee] = useState<string>('0')
   const [xxFeeError, setXXFeeError] = useState<string | undefined>()
-  const [resetting, setResetting] = useState<boolean>(false)
+  const [retrying, setRetrying] = useState<boolean>(false)
   const [warning, setWarning] = useState<boolean>(false)
 
   // Max xx that can be transferred
@@ -152,6 +156,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   // Network fees
   const {
     data: feeData,
+    dataUpdatedAt: feeUpdatedAt,
     isError: feeError,
     isLoading: feeLoading,
     refetch: refetchFees
@@ -160,6 +165,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   // Get current relayer fee from contract
   const {
     data: relayerFee,
+    dataUpdatedAt: relayerFeeUpdatedAt,
     isError: relayerFeeError,
     isLoading: relayerFeeLoading,
     refetch: refetchRelayerFee
@@ -176,12 +182,15 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   // ETH
   const {
     data: ethData,
+    dataUpdatedAt: ethUpdatedAt,
     isError: ethError,
     isLoading: ethLoading,
     refetch: refetchBalance
   } = useBalance({ address })
 
-  // Wrapped xx (when recipient set)
+  // Wrapped xx (only for a valid recipient; a half-typed address would fail
+  // the read and block the form)
+  const validRecipient = isETHAddress(recipient)
   const {
     data: wrappedXXData,
     isError: wrappedXXError,
@@ -191,7 +200,8 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     address: WRAPPED_XX_ADDRESS,
     abi: contracts.ierc20Abi,
     functionName: 'balanceOf',
-    args: [recipient as `0x${string}`]
+    args: [recipient as `0x${string}`],
+    query: { enabled: validRecipient }
   })
 
   // Set values and errors
@@ -215,8 +225,10 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       console.error('Error fetching ETH balance', ethError)
       setEthBalance(0)
     }
-    // Wrapped XX Balance
-    if (wrappedXXData !== undefined) {
+    // Wrapped XX Balance (none to show until the recipient is an address)
+    if (!validRecipient) {
+      setWrappedXXBalance(0)
+    } else if (wrappedXXData !== undefined) {
       setWrappedXXBalance(
         parseBalance(wrappedXXData, ethereumMainnet.token.decimals)
       )
@@ -224,7 +236,14 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       console.error('Error fetching wrapped XX balance', wrappedXXError)
       setWrappedXXBalance(0)
     }
-  }, [feeData, ethData, ethError, wrappedXXData, wrappedXXError])
+  }, [
+    feeData,
+    ethData,
+    ethError,
+    wrappedXXData,
+    wrappedXXError,
+    validRecipient
+  ])
 
   // Refetch values every block
   // No need to refetch allowance
@@ -233,13 +252,15 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     refetchFees()
     refetchRelayerFee()
     refetchBalance()
-    refetchWrappedXX()
+    // refetch() runs even when the query is disabled
+    if (validRecipient) refetchWrappedXX()
   }, [
     blockNumber,
     refetchFees,
     refetchRelayerFee,
     refetchBalance,
-    refetchWrappedXX
+    refetchWrappedXX,
+    validRecipient
   ])
 
   // Set fees
@@ -306,20 +327,68 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   }, [ethLoading, wrappedXXLoading, feeLoading, relayerFeeLoading])
 
   // Update error state
+  // A failed refresh keeps the last value it read; only a read that never
+  // succeeded blocks the form.
   const errorState = useMemo(() => {
     switch (true) {
-      case ethError:
+      case ethError && ethData === undefined:
         return 'Error fetching ETH balance'
-      case wrappedXXError:
+      case wrappedXXError && wrappedXXData === undefined:
         return 'Error fetching wrapped XX balance'
-      case feeError:
+      case feeError && feeData === undefined:
         return 'Error fetching network fees'
-      case relayerFeeError:
+      case relayerFeeError && relayerFee === undefined:
         return 'Error fetching relayer fee'
       default:
         return ''
     }
-  }, [ethError, wrappedXXError, feeError, relayerFeeError])
+  }, [
+    ethError,
+    ethData,
+    wrappedXXError,
+    wrappedXXData,
+    feeError,
+    feeData,
+    relayerFeeError,
+    relayerFee
+  ])
+
+  // Retry the reads behind the error box. Never touches a transfer in progress.
+  const retryReads = useCallback(async () => {
+    setRetrying(true)
+    await Promise.allSettled([
+      refetchFees(),
+      refetchRelayerFee(),
+      refetchBalance(),
+      ...(validRecipient ? [refetchWrappedXX()] : [])
+    ])
+    setRetrying(false)
+  }, [
+    refetchFees,
+    refetchRelayerFee,
+    refetchBalance,
+    refetchWrappedXX,
+    validRecipient
+  ])
+
+  // Locking XX can't be undone, and the fee check runs on the last values
+  // read. So no new transfer while those reads fail or are too old: a refresh
+  // that is slow to fail never reaches the error state (the next block's
+  // refresh restarts it), and nothing refreshes while blocks can't be read.
+  // The clock ticks so that a stall shows without a refresh.
+  const [now, setNow] = useState<number>(Date.now)
+  useEffect(() => {
+    if (startTransfer) return undefined
+    const timer = setInterval(() => setNow(Date.now()), 15 * 1000)
+    return () => clearInterval(timer)
+  }, [startTransfer])
+  const ethReadsFailing =
+    ethError ||
+    feeError ||
+    relayerFeeError ||
+    [ethUpdatedAt, feeUpdatedAt, relayerFeeUpdatedAt].some(
+      updatedAt => updatedAt > 0 && now - updatedAt > ETH_READS_MAX_AGE_MS
+    )
 
   // Check if transfer is allowed
   useEffect(() => {
@@ -328,10 +397,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       !valueError &&
       !feesError &&
       !xxFeeError &&
-      recipient &&
+      validRecipient &&
       !recipientError &&
       !loadingState &&
-      !errorState
+      !errorState &&
+      !ethReadsFailing
     ) {
       setAllowTransfer(true)
     } else {
@@ -342,10 +412,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     valueError,
     feesError,
     xxFeeError,
-    recipient,
+    validRecipient,
     recipientError,
     loadingState,
-    errorState
+    errorState,
+    ethReadsFailing
   ])
 
   // Reset input
@@ -356,14 +427,10 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
 
   // Reset
   const reset = useCallback(() => {
-    setResetting(true)
     resetInput()
     setRecipient('')
     setRecipientError(undefined)
     dispatch(actions.resetTxDetails(selectedAccount?.address))
-    setTimeout(() => {
-      setResetting(false)
-    }, 2000)
   }, [selectedAccount, dispatch, resetInput])
 
   // // useQuery hook to get the latest bridge transfers
@@ -476,10 +543,10 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
             Error
           </Typography>
           <Typography>{errorState}</Typography>
-          {resetting ? (
+          {retrying ? (
             <CircularProgress size={24} />
           ) : (
-            <StyledButton onClick={reset}>Retry</StyledButton>
+            <StyledButton onClick={retryReads}>Retry</StyledButton>
           )}
         </Stack>
       </ModalWrapper>
@@ -753,6 +820,15 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
                   Transfer
                 </StyledButton>
               </Stack>
+              {ethReadsFailing && !errorState && (
+                <Typography
+                  sx={{ color: 'error.light', fontSize: '13px' }}
+                  textAlign="center"
+                  paddingBottom={2}
+                >
+                  Unable to reach Ethereum right now. Retrying...
+                </Typography>
+              )}
             </>
           )}
         </>
