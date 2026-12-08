@@ -95,6 +95,14 @@ const amountProblem = (value: number, max: number): string | undefined => {
   return undefined
 }
 
+// The amount to send, in planck. Max sends the exact max: converting the
+// number back can land a planck above it, and the chain then refuses the
+// transfer.
+const amountToSend = (value: number, max: number, maxPlanck: bigint) =>
+  value === max
+    ? maxPlanck
+    : BigInt(Math.round(value * 10 ** xxNetwork.gasToken.decimals))
+
 interface XXToETHProps {
   ethPrice?: string
   xxPrice?: string
@@ -110,8 +118,6 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   // State
   const [noxx, setNoxx] = useState<boolean>(false)
   const [input, setInput] = useState<number | null>(null)
-  const [transferValue, setTransferValue] = useState<bigint>(BigInt(0))
-  const [valueError, setError] = useState<string | undefined>()
   const [recipient, setRecipient] = useState<string>('')
   const [recipientError, setRecipientError] = useState<string | undefined>()
   const [ethBalance, setEthBalance] = useState<number>(0)
@@ -162,41 +168,21 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     }
   }, [startTransfer, selectedAccount])
 
-  // Value computation
-  const setValue = useCallback(
-    (value: number | null) => {
-      const problem =
-        value === null ? undefined : amountProblem(value, maxXXValue)
-      setError(problem)
-      if (!problem) {
-        if (value === maxXXValue) {
-          // Max. Converting the number back can land a planck above the max,
-          // and the chain then refuses the transfer.
-          setTransferValue(maxXXPlanck)
-        } else if (value) {
-          setTransferValue(
-            BigInt(Math.round(value * 10 ** xxNetwork.gasToken.decimals))
-          )
-        } else {
-          setTransferValue(BigInt(0))
-        }
-      }
-      setInput(value)
-    },
-    [maxXXValue, maxXXPlanck]
-  )
-
-  // The max moves with the balance and the xx fee, so an amount entered
-  // earlier is checked again
-  useEffect(() => {
-    if (!startTransfer && input !== null) {
-      setValue(input)
-    }
-  }, [setValue])
-
-  // That check lands one render after the max changes. The Transfer button
-  // checks the amount itself, so it is never enabled in between.
-  const validAmount = input !== null && !amountProblem(input, maxXXValue)
+  // The amount is checked at every render, against the max of that render:
+  // the max moves with the balance and the xx fee. Working it out here rather
+  // than in an effect keeps it in step with what the field shows.
+  const amountError =
+    input === null ? undefined : amountProblem(input, maxXXValue)
+  // The field is disabled during a transfer, and by then the max has moved
+  const valueError = startTransfer ? undefined : amountError
+  const transferValue =
+    input && !amountError
+      ? amountToSend(input, maxXXValue, maxXXPlanck)
+      : BigInt(0)
+  // Never more than the max in planck either: above about 8.39 million XX,
+  // two planck values can show as the same number
+  const validAmount =
+    input !== null && !amountError && transferValue <= maxXXPlanck
 
   // Validate recipient
   const validateRecipient = useCallback((value: string) => {
@@ -482,8 +468,6 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   // Reset input
   const resetInput = useCallback(() => {
     setInput(null)
-    setTransferValue(BigInt(0))
-    setError(undefined)
   }, [])
 
   // Reset
@@ -509,9 +493,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   useEffect(() => {
     if (startTransfer && tx) {
       setRecipient(tx.destinationAddress)
-      // Set transfer value passed as string to children components
-      setTransferValue(BigInt(tx.amount))
-      // Set input value to be displayed in the input field
+      // Show the amount in the field. The steps read it from the saved tx.
       setInput(parseFloat(tx.amount) / 10 ** xxNetwork.gasToken.decimals)
     } else {
       resetInput()
@@ -794,7 +776,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
               code={xxNetwork.gasToken.code}
               balance={maxXXValue}
               value={input}
-              setValue={setValue}
+              setValue={setInput}
               error={valueError}
               // Until the xx fee is known, the max is the whole balance
               maxDisabled={xxFeeValue.isZero()}
