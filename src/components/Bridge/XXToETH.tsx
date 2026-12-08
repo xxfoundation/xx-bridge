@@ -126,14 +126,15 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   const [retrying, setRetrying] = useState<boolean>(false)
   const [warning, setWarning] = useState<boolean>(false)
 
-  // Max xx that can be transferred
-  const maxXXValue = useMemo(() => {
-    const value = parseFloat(xxBalance.sub(xxFeeValue).toString()) / 1e9
-    if (value < 0) {
-      return 0
-    }
-    return value
+  // Max xx that can be transferred, in planck and as the field's number
+  const maxXXPlanck = useMemo(() => {
+    const max = xxBalance.sub(xxFeeValue)
+    return max.isNeg() ? BigInt(0) : BigInt(max.toString())
   }, [xxBalance, xxFeeValue])
+  const maxXXValue = useMemo(
+    () => parseFloat(maxXXPlanck.toString()) / 1e9,
+    [maxXXPlanck]
+  )
 
   // Check screen checkpoints
   const isMobile = useMediaQuery(theme.breakpoints.down('tablet'))
@@ -168,7 +169,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
         value === null ? undefined : amountProblem(value, maxXXValue)
       setError(problem)
       if (!problem) {
-        if (value) {
+        if (value === maxXXValue) {
+          // Max. Converting the number back can land a planck above the max,
+          // and the chain then refuses the transfer.
+          setTransferValue(maxXXPlanck)
+        } else if (value) {
           setTransferValue(
             BigInt(Math.round(value * 10 ** xxNetwork.gasToken.decimals))
           )
@@ -178,7 +183,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       }
       setInput(value)
     },
-    [maxXXValue]
+    [maxXXValue, maxXXPlanck]
   )
 
   // The max moves with the balance and the xx fee, so an amount entered

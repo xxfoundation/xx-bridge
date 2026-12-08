@@ -99,6 +99,8 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
   const [recipientError, setRecipientError] = useState<string | undefined>()
   const [ethBalance, setEthBalance] = useState<number>(0)
   const [wrappedXXBalance, setWrappedXXBalance] = useState<number>(0)
+  // The same balance in base units, for Max
+  const [wrappedXXPlanck, setWrappedXXPlanck] = useState<bigint>(BigInt(0))
   const [allowance, setAllowance] = useState<number>(0)
   const [needApprove, setNeedApprove] = useState<boolean>(false)
   const [gasPrice, setGasPrice] = useState<number>()
@@ -127,7 +129,11 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
         setError('Minimum amount is 1')
       } else {
         setError(undefined)
-        if (value) {
+        if (value === wrappedXXBalance) {
+          // Max. Converting the number back can land a unit above the
+          // balance, and the deposit then fails.
+          setTransferValue(wrappedXXPlanck)
+        } else if (value) {
           setTransferValue(
             BigInt(Math.round(value * 10 ** ethereumMainnet.token.decimals))
           )
@@ -137,7 +143,7 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
       }
       setInput(value)
     },
-    [wrappedXXBalance]
+    [wrappedXXBalance, wrappedXXPlanck]
   )
 
   // Validate recipient
@@ -222,9 +228,11 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
       setWrappedXXBalance(
         parseBalance(wrappedXXData, ethereumMainnet.token.decimals)
       )
+      setWrappedXXPlanck(wrappedXXData)
     } else if (wrappedXXError) {
       console.error('Error fetching wrapped XX balance', wrappedXXError)
       setWrappedXXBalance(0)
+      setWrappedXXPlanck(BigInt(0))
     }
     // Wrapped XX Allowance
     if (wrappedXXAllowanceData !== undefined) {
