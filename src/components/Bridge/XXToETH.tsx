@@ -26,7 +26,8 @@ import {
   formatValueToSuffix,
   isETHAddress,
   parseBalance,
-  shortenHash
+  shortenHash,
+  usdSuffix
 } from '@/utils'
 import {
   BRIDGE_ID_ETH_MAINNET,
@@ -760,7 +761,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
                       sx={{ fontSize: '13px', color: 'text.primary' }}
                     >
                       {xxFee !== '0' &&
-                        `~ ${xxFee} ${xxNetwork.gasToken.code} ${xxPrice && `(${(parseFloat(xxPrice) * parseFloat(xxFee)).toFixed(3)} USD)`}`}
+                        `~ ${xxFee} ${xxNetwork.gasToken.code}${usdSuffix(xxPrice, xxFee)}`}
                     </Typography>
                     {xxFeeError && (
                       <Typography
@@ -779,7 +780,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
                       sx={{ fontSize: '13px', color: 'text.primary' }}
                     >
                       {fees !== '0' &&
-                        `~ ${fees} ${ethereumMainnet.gasToken.code} ${ethPrice && `(${(parseFloat(ethPrice) * parseFloat(fees)).toFixed(3)} USD)`}`}
+                        `~ ${fees} ${ethereumMainnet.gasToken.code}${usdSuffix(ethPrice, fees)}`}
                     </Typography>
                     {feesError && (
                       <Typography

@@ -320,3 +320,12 @@ export const getMarketvalue = async (
     return undefined
   }
 }
+
+// " (0.384 USD)" for a fee line, or nothing when there is no price to use
+export const usdSuffix = (
+  price: string | undefined,
+  amount: string
+): string => {
+  const usd = parseFloat(price ?? '') * parseFloat(amount)
+  return Number.isFinite(usd) ? ` (${usd.toFixed(3)} USD)` : ''
+}

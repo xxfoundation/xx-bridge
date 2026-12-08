@@ -23,7 +23,8 @@ import {
   formatValueToSuffix,
   isValidXXNetworkAddress,
   parseBalance,
-  shortenHash
+  shortenHash,
+  usdSuffix
 } from '@/utils'
 import CurrencyInputField from '../custom/CurrencyInputField'
 import useAccounts from '@/plugins/substrate/hooks/useAccounts'
@@ -599,7 +600,7 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
                 <Typography sx={{ fontSize: '14px', color: 'text.primary' }}>
                   {fees === '0'
                     ? 'Estimating fees...'
-                    : `~ ${fees} ${ethereumMainnet.gasToken.code} ${ethPrice && `(${(parseFloat(ethPrice) * parseFloat(fees)).toFixed(3)} USD)`}`}
+                    : `~ ${fees} ${ethereumMainnet.gasToken.code}${usdSuffix(ethPrice, fees)}`}
                 </Typography>
                 {feesError && (
                   <Typography
