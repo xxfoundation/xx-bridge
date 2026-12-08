@@ -705,9 +705,12 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
               />
               <Balance
                 icon={ethereumMainnet.gasToken.symbol}
+                // A dash until a read succeeds: 0 would misstate the balance
                 balance={
                   <>
-                    {formatValueToSuffix(ethBalance, 4, 4)}{' '}
+                    {ethData === undefined
+                      ? '—'
+                      : formatBalance(ethData.value, ethData.decimals, 4)}{' '}
                     {ethereumMainnet.gasToken.code}
                   </>
                 }

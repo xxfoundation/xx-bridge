@@ -20,7 +20,6 @@ import {
   convertXXAddress,
   convertXXPubkey,
   formatBalance,
-  formatValueToSuffix,
   isValidXXNetworkAddress,
   parseBalance,
   shortenHash,
@@ -516,12 +515,29 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
             <Stack direction="row" spacing={1}>
               <Balance
                 icon={ethereumMainnet.gasToken.symbol}
-                balance={<>{formatValueToSuffix(ethBalance, 4, 4)}</>}
+                // A dash until a read succeeds: 0 would misstate the balance
+                balance={
+                  <>
+                    {ethData === undefined
+                      ? '—'
+                      : formatBalance(ethData.value, ethData.decimals, 4)}
+                  </>
+                }
                 title="ETH"
               />
               <Balance
                 icon={ethereumMainnet.token.symbol}
-                balance={<>{formatValueToSuffix(wrappedXXBalance, 4, 4)}</>}
+                balance={
+                  <>
+                    {wrappedXXData === undefined
+                      ? '—'
+                      : formatBalance(
+                          wrappedXXData,
+                          ethereumMainnet.token.decimals,
+                          4
+                        )}
+                  </>
+                }
                 title="Wrapped XX"
               />
             </Stack>
