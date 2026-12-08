@@ -146,10 +146,19 @@ const PayFee: React.FC<PayFeeProps> = ({ currStep, setError, done }) => {
             if (
               nativeTransferState &&
               nativeTransferState.nonce &&
-              relayerFee &&
               !prompted.current &&
               !feePaymentError
             ) {
+              // Without this, a failed read left the button stuck on
+              // "Trying Fee Payment..." until a reload. Inside the guard, so
+              // a re-run while a prompt is open can't enable Retry.
+              if (relayerFee === null) {
+                setFeePaymentError(
+                  'Could not read the relayer fee. Press Retry Fee Payment.'
+                )
+                prompted.current = false
+                break
+              }
               prompted.current = true
               try {
                 const hash = await customWriteContract({
