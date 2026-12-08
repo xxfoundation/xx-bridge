@@ -30,6 +30,8 @@ import {
   usdSuffix
 } from '@/utils'
 import {
+  BRIDGE_ADDRESS,
+  BRIDGE_ERC20_HANDLER_ADDRESS,
   BRIDGE_ID_ETH_MAINNET,
   BRIDGE_ID_XXNETWORK,
   BRIDGE_RELAYER_FEE_ADDRESS,
@@ -56,6 +58,26 @@ import { State } from './ProgressBar/XXToETH'
 // The fee check runs on values read from Ethereum. Older than this, they are
 // not trusted for starting a transfer (they refresh every block, about 12 s).
 const ETH_READS_MAX_AGE_MS = 90 * 1000
+
+// Minting to the zero address reverts, which leaves the XX locked. Minting to
+// one of the bridge's own contracts leaves the wXX in that contract.
+const BRIDGE_CONTRACTS = [
+  WRAPPED_XX_ADDRESS,
+  BRIDGE_ERC20_HANDLER_ADDRESS,
+  BRIDGE_ADDRESS,
+  BRIDGE_RELAYER_FEE_ADDRESS
+].map(contract => contract.toLowerCase())
+
+// Why the wXX can't be minted to this address, or undefined when it can
+const recipientProblem = (address: string): string | undefined => {
+  if (!isETHAddress(address) || address.toLowerCase() === zeroAddress) {
+    return 'Invalid address'
+  }
+  if (BRIDGE_CONTRACTS.includes(address.toLowerCase())) {
+    return 'This is a bridge contract. Enter your own ETH address.'
+  }
+  return undefined
+}
 
 interface XXToETHProps {
   ethPrice?: string
@@ -150,11 +172,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
 
   // Validate recipient
   const validateRecipient = useCallback((value: string) => {
-    if (!isETHAddress(value)) {
-      setRecipientError('Invalid address')
-    } else {
-      setRecipientError(undefined)
-    }
+    setRecipientError(recipientProblem(value))
     setRecipient(value)
   }, [])
 
@@ -194,7 +212,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   } = useBalance({ address })
 
   // Recipient's wrapped xx, read only once the recipient is a valid address
-  const validRecipient = isETHAddress(recipient)
+  const validRecipient = !recipientProblem(recipient)
   const {
     data: wrappedXXData,
     isError: wrappedXXError,
