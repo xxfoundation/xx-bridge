@@ -10,6 +10,8 @@ interface CurrencyInputFieldProps {
   setValue: (value: number | null) => void
   error: string | undefined
   disabled: boolean
+  // Turns Max off while the max isn't known yet
+  maxDisabled?: boolean
 }
 
 const CurrencyInputField: React.FC<CurrencyInputFieldProps> = ({
@@ -18,7 +20,8 @@ const CurrencyInputField: React.FC<CurrencyInputFieldProps> = ({
   value,
   setValue,
   error,
-  disabled
+  disabled,
+  maxDisabled = false
 }) => (
   <Stack marginTop="10px" spacing={1} alignItems="center">
     {error && (
@@ -69,6 +72,7 @@ const CurrencyInputField: React.FC<CurrencyInputFieldProps> = ({
           />
           <StyledButton
             sx={{ height: '30px', backgroundColor: 'background.grey' }}
+            disabled={maxDisabled}
             onClick={() => setValue(balance)}
           >
             Max

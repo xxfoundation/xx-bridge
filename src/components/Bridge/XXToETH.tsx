@@ -79,6 +79,22 @@ const recipientProblem = (address: string): string | undefined => {
   return undefined
 }
 
+// Why this amount of XX can't be sent, or undefined when it can. max is the
+// balance minus the xx fee.
+// TODO: Parsing from BN to number can overflow if the value is bigger than Number.MAX_SAFE_INTEGER (9007199254740991) ~ 9e15 ~ 9M xx
+const amountProblem = (value: number, max: number): string | undefined => {
+  if (value > max) {
+    return 'Exceeds balance'
+  }
+  if (value < 1) {
+    return 'Minimum amount is 1'
+  }
+  if (value > 9000000) {
+    return 'Maximum amount is 9,000,000 (9 Million) xx'
+  }
+  return undefined
+}
+
 interface XXToETHProps {
   ethPrice?: string
   xxPrice?: string
@@ -148,15 +164,10 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   // Value computation
   const setValue = useCallback(
     (value: number | null) => {
-      // TODO: Parsing from BN to number can overflow if the value is bigger than Number.MAX_SAFE_INTEGER (9007199254740991) ~ 9e15 ~ 9M xx
-      if (value !== null && value > maxXXValue) {
-        setError('Exceeds balance')
-      } else if (value !== null && value < 1) {
-        setError('Minimum amount is 1')
-      } else if (value !== null && value > 9000000) {
-        setError('Maximum amount is 9,000,000 (9 Million) xx')
-      } else {
-        setError(undefined)
+      const problem =
+        value === null ? undefined : amountProblem(value, maxXXValue)
+      setError(problem)
+      if (!problem) {
         if (value) {
           setTransferValue(
             BigInt(Math.round(value * 10 ** xxNetwork.gasToken.decimals))
@@ -169,6 +180,18 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     },
     [maxXXValue]
   )
+
+  // The max moves with the balance and the xx fee, so an amount entered
+  // earlier is checked again
+  useEffect(() => {
+    if (!startTransfer && input !== null) {
+      setValue(input)
+    }
+  }, [setValue])
+
+  // That check lands one render after the max changes. The Transfer button
+  // checks the amount itself, so it is never enabled in between.
+  const validAmount = input !== null && !amountProblem(input, maxXXValue)
 
   // Validate recipient
   const validateRecipient = useCallback((value: string) => {
@@ -305,32 +328,51 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       } else {
         setFeesError(undefined)
       }
-      // Tx fee for xx swap.transferNative call
+    } else {
+      setFees('0')
+    }
+  }, [api, ready, gasPrice, selectedAccount, relayerFee, ethBalance])
+
+  // Tx fee for xx swap.transferNative call. The max amount and the Transfer
+  // button wait for it, so it doesn't wait for the Ethereum reads. Like
+  // them, it is estimated again every block.
+  useEffect(() => {
+    if (api && ready && selectedAccount) {
       const extrinsic = api.tx.swap.transferNative(
         BigInt(1 * 10 ** xxNetwork.gasToken.decimals),
         zeroAddress,
         BRIDGE_ID_ETH_MAINNET
       )
-      extrinsic.paymentInfo(selectedAccount.address).then(({ partialFee }) => {
-        setXXFeeValue(partialFee)
-        const feeStr = formatBalance(
-          partialFee.toString(),
-          xxNetwork.gasToken.decimals,
-          6
-        )
-        setXXFee(feeStr)
-        if (partialFee.gt(xxBalance)) {
-          setXXFeeError('Insufficient XX balance')
-        } else {
+      extrinsic
+        .paymentInfo(selectedAccount.address)
+        .then(({ partialFee }) => {
+          setXXFeeValue(partialFee)
+          const feeStr = formatBalance(
+            partialFee.toString(),
+            xxNetwork.gasToken.decimals,
+            6
+          )
+          setXXFee(feeStr)
           setXXFeeError(undefined)
-        }
-      })
+        })
+        .catch(err => {
+          console.error('Error estimating the XX fee', err)
+          setXXFeeError('Could not estimate the XX fee')
+        })
     } else {
-      setFees('0')
       setXXFeeValue(BN_ZERO)
       setXXFee('0')
+      setXXFeeError(undefined)
     }
-  }, [api, ready, gasPrice, selectedAccount, relayerFee, ethBalance, xxBalance])
+  }, [api, ready, selectedAccount, blockNumber])
+
+  // Compared at render time with the latest balance: an estimate started
+  // before the balance arrived can land after it
+  const xxFeeProblem =
+    xxFeeError ||
+    (xxFeeValue.gt(xxBalance) ? 'Insufficient XX balance' : undefined)
+  const estimatingXXFee =
+    !!(api && ready && selectedAccount) && xxFeeValue.isZero() && !xxFeeError
 
   // Update loading state
   const loadingState = useMemo(() => {
@@ -403,9 +445,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   useEffect(() => {
     if (
       transferValue &&
+      validAmount &&
       !valueError &&
       !feesError &&
-      !xxFeeError &&
+      !xxFeeValue.isZero() &&
+      !xxFeeProblem &&
       validRecipient &&
       !recipientError &&
       !loadingState &&
@@ -418,9 +462,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     }
   }, [
     transferValue,
+    validAmount,
     valueError,
     feesError,
-    xxFeeError,
+    xxFeeValue,
+    xxFeeProblem,
     validRecipient,
     recipientError,
     loadingState,
@@ -432,6 +478,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   const resetInput = useCallback(() => {
     setInput(null)
     setTransferValue(BigInt(0))
+    setError(undefined)
   }, [])
 
   // Reset
@@ -479,6 +526,8 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   }, [address, recipient])
 
   const handleClickTransfer = useCallback(() => {
+    // Never lock an amount that doesn't fit, even if a click gets through
+    if (!validAmount) return
     dispatch(
       actions.setTxDetails({
         key: selectedAccount?.address,
@@ -504,7 +553,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
         })
       }
     }, 50)
-  }, [recipient, selectedAccount, transferValue])
+  }, [recipient, selectedAccount, transferValue, validAmount])
 
   return (
     <Stack
@@ -739,6 +788,8 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
               value={input}
               setValue={setValue}
               error={valueError}
+              // Until the xx fee is known, the max is the whole balance
+              maxDisabled={xxFeeValue.isZero()}
             />
           </Stack>
           <Divider />
@@ -770,10 +821,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
                     <Typography
                       sx={{ fontSize: '13px', color: 'text.primary' }}
                     >
-                      {xxFee !== '0' &&
-                        `~ ${xxFee} ${xxNetwork.gasToken.code}${usdSuffix(xxPrice, xxFee)}`}
+                      {xxFee !== '0'
+                        ? `~ ${xxFee} ${xxNetwork.gasToken.code}${usdSuffix(xxPrice, xxFee)}`
+                        : estimatingXXFee && 'Estimating the XX fee...'}
                     </Typography>
-                    {xxFeeError && (
+                    {xxFeeProblem && (
                       <Typography
                         sx={{
                           color: 'error.light',
@@ -781,7 +833,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
                           textAlign: 'left'
                         }}
                       >
-                        {xxFeeError}
+                        {xxFeeProblem}
                       </Typography>
                     )}
                   </Stack>
@@ -827,7 +879,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
               <Stack direction="row" padding={2} justifyContent="center">
                 <StyledButton
                   fullWidth
-                  disabled={!allowTransfer}
+                  disabled={!allowTransfer || !validAmount}
                   onClick={handleClickTransfer}
                 >
                   Transfer
