@@ -230,9 +230,10 @@ const TransferETHToXX: React.FC<TransferETHToXXProps> = ({ reset }) => {
                 )
               }
             }
+            // A failed poll is not a failed transfer: the deposit is on
+            // Ethereum already, so keep polling until the indexer answers
             if (errorBridgeEvent) {
               console.log(`Error getting bridge event: ${errorBridgeEvent}`)
-              goError(`Couldn't get bridge event: ${errorBridgeEvent}`)
             }
             break
           }
@@ -392,6 +393,12 @@ const TransferETHToXX: React.FC<TransferETHToXXProps> = ({ reset }) => {
                       please press the reset button to go back to the home page.
                       This will not affect the transaction.
                     </Typography>
+                    {errorBridgeEvent && (
+                      <Typography variant="body2" color="warning.main" mt={1}>
+                        The xx network indexer is not answering right now. Your
+                        deposit is not affected; still checking.
+                      </Typography>
+                    )}
                   </Stack>
                 </Stack>
               )}
