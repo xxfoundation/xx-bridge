@@ -11,6 +11,7 @@ import StyledButton from '@/components/custom/StyledButton'
 import { CustomStep, RootState } from '@/plugins/redux/types'
 import { useAppSelector, useAppDispatch } from '@/plugins/redux/hooks'
 import { actions, emptyState } from '@/plugins/redux/reducers'
+import store from '@/plugins/redux/store'
 import {
   getFeePaymentFromAddress,
   getNativeTransferFromAddress
@@ -143,6 +144,17 @@ const PayFee: React.FC<PayFeeProps> = ({ currStep, setError, done }) => {
             // if not prompted, prompt user
             console.log(`Prompting user to pay fee...`, feePaymentState)
             const relayerFee = await fetchRelayerFee()
+            // This effect runs again while a prompt is open. If the user paid
+            // while this read was in flight, never ask a second time.
+            if (
+              selectedAccount?.address &&
+              getFeePaymentFromAddress(
+                store.getState(),
+                selectedAccount.address
+              )?.txHash
+            ) {
+              break
+            }
             if (
               nativeTransferState &&
               nativeTransferState.nonce &&
