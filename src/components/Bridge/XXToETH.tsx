@@ -77,7 +77,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
   const [recipient, setRecipient] = useState<string>('')
   const [recipientError, setRecipientError] = useState<string | undefined>()
   const [ethBalance, setEthBalance] = useState<number>(0)
-  const [wrappedXXBalance, setWrappedXXBalance] = useState<number>(0)
+  const [wrappedXXBalance, setWrappedXXBalance] = useState<number>()
   const [allowTransfer, setAllowTransfer] = useState<boolean>(false)
   const [gasPrice, setGasPrice] = useState<number>()
   const [fees, setFees] = useState<string>('0')
@@ -193,13 +193,11 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     refetch: refetchBalance
   } = useBalance({ address })
 
-  // Wrapped xx (only for a valid recipient; a half-typed address would fail
-  // the read and block the form)
+  // Recipient's wrapped xx, read only once the recipient is a valid address
   const validRecipient = isETHAddress(recipient)
   const {
     data: wrappedXXData,
     isError: wrappedXXError,
-    isLoading: wrappedXXLoading,
     refetch: refetchWrappedXX
   } = useReadContract({
     address: WRAPPED_XX_ADDRESS,
@@ -230,16 +228,17 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       console.error('Error fetching ETH balance', ethError)
       setEthBalance(0)
     }
-    // Wrapped XX Balance (none to show until the recipient is an address)
-    if (!validRecipient) {
-      setWrappedXXBalance(0)
-    } else if (wrappedXXData !== undefined) {
+    // The recipient's wrapped XX balance is only shown, never checked, so
+    // it doesn't hold up the form: a dash until a valid recipient's read lands
+    if (validRecipient && wrappedXXData !== undefined) {
       setWrappedXXBalance(
         parseBalance(wrappedXXData, ethereumMainnet.token.decimals)
       )
-    } else if (wrappedXXError) {
-      console.error('Error fetching wrapped XX balance', wrappedXXError)
-      setWrappedXXBalance(0)
+    } else {
+      if (validRecipient && wrappedXXError) {
+        console.error('Error fetching wrapped XX balance', wrappedXXError)
+      }
+      setWrappedXXBalance(undefined)
     }
   }, [
     feeData,
@@ -320,8 +319,6 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     switch (true) {
       case ethLoading:
         return 'Fetching ETH balance...'
-      case wrappedXXLoading:
-        return 'Fetching wrapped XX balance...'
       case feeLoading:
         return 'Fetching network fees...'
       case relayerFeeLoading:
@@ -329,7 +326,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       default:
         return ''
     }
-  }, [ethLoading, wrappedXXLoading, feeLoading, relayerFeeLoading])
+  }, [ethLoading, feeLoading, relayerFeeLoading])
 
   // Update error state
   // A failed refresh keeps the last value it read; only a read that never
@@ -338,8 +335,6 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
     switch (true) {
       case ethError && ethData === undefined:
         return 'Error fetching ETH balance'
-      case wrappedXXError && wrappedXXData === undefined:
-        return 'Error fetching wrapped XX balance'
       case feeError && feeData === undefined:
         return 'Error fetching network fees'
       case relayerFeeError && relayerFee === undefined:
@@ -347,16 +342,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       default:
         return ''
     }
-  }, [
-    ethError,
-    ethData,
-    wrappedXXError,
-    wrappedXXData,
-    feeError,
-    feeData,
-    relayerFeeError,
-    relayerFee
-  ])
+  }, [ethError, ethData, feeError, feeData, relayerFeeError, relayerFee])
 
   // Retry the reads behind the error box. Never touches a transfer in progress.
   const retryReads = useCallback(async () => {
@@ -683,7 +669,9 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
               <Typography sx={{ fontSize: '14px' }} alignSelf="baseline">
                 Balance:{' '}
                 <b>
-                  {formatValueToSuffix(wrappedXXBalance, 4, 4)}{' '}
+                  {wrappedXXBalance === undefined
+                    ? '—'
+                    : formatValueToSuffix(wrappedXXBalance, 4, 4)}{' '}
                   {ethereumMainnet.token.code}
                 </b>
               </Typography>
