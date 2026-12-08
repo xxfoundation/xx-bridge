@@ -135,7 +135,9 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
       } else {
         setError(undefined)
         if (value) {
-          setTransferValue(BigInt(value * 10 ** xxNetwork.gasToken.decimals))
+          setTransferValue(
+            BigInt(Math.round(value * 10 ** xxNetwork.gasToken.decimals))
+          )
         }
       }
       setInput(value)

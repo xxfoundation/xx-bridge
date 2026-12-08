@@ -128,7 +128,9 @@ const ETHToXX: React.FC<ETHToXXProps> = ({ ethPrice }) => {
       } else {
         setError(undefined)
         if (value) {
-          setTransferValue(BigInt(value * 10 ** ethereumMainnet.token.decimals))
+          setTransferValue(
+            BigInt(Math.round(value * 10 ** ethereumMainnet.token.decimals))
+          )
         } else {
           setTransferValue(BigInt(0))
         }
