@@ -495,7 +495,9 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
         borderRadius: '18px'
       }}
     >
-      <ModalWrapper open={!!loadingState} onClose={() => {}}>
+      {/* These reads only feed a new transfer. A transfer in progress reads
+          what it needs itself, so the boxes must not cover its buttons. */}
+      <ModalWrapper open={!!loadingState && !startTransfer} onClose={() => {}}>
         <Loading
           sx={{
             position: 'absolute',
@@ -512,7 +514,7 @@ const XXToETH: React.FC<XXToETHProps> = ({ ethPrice, xxPrice }) => {
           {loadingState}
         </Loading>
       </ModalWrapper>
-      <ModalWrapper open={!!errorState} onClose={() => {}}>
+      <ModalWrapper open={!!errorState && !startTransfer} onClose={() => {}}>
         <Stack
           direction="column"
           spacing="10px"
