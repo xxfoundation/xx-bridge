@@ -7,6 +7,7 @@ import Loading from '@/components/Utils/Loading.tsx'
 import SupportNote from '@/components/custom/SupportNote.tsx'
 import ETHToXX from '@/components/Bridge/ETHToXX.tsx'
 import XXToETH from '@/components/Bridge/XXToETH.tsx'
+import FormErrorBoundary from '@/components/Bridge/FormErrorBoundary.tsx'
 import { ethereumMainnet, xxNetwork } from '@/consts.ts'
 import theme from '@/theme.ts'
 import useSessionStorage from '@/hooks/useSessionStorage.ts'
@@ -100,11 +101,13 @@ const Bridge: React.FC = () => {
             setSwitching={switchNetworks}
           />
           <Divider />
-          {fromXX ? (
-            <XXToETH ethPrice={ethPrice} xxPrice={xxPrice} />
-          ) : (
-            <ETHToXX ethPrice={ethPrice} />
-          )}
+          <FormErrorBoundary fromXX={fromXX}>
+            {fromXX ? (
+              <XXToETH ethPrice={ethPrice} xxPrice={xxPrice} />
+            ) : (
+              <ETHToXX ethPrice={ethPrice} />
+            )}
+          </FormErrorBoundary>
           <Divider />
           <SupportNote padding={2} textAlign="center" />
         </Stack>
