@@ -152,6 +152,9 @@ const TransferETHToXX: React.FC<TransferETHToXXProps> = ({ reset }) => {
   // State machine
   useEffectDebugger(
     () => {
+      // Cleared on unmount: Go Back right after "Transfer complete" must not
+      // let the timer mark the reset transfer complete
+      let doneTimer: ReturnType<typeof setTimeout> | undefined
       const executeStep = async () => {
         switch (currState.tx.status.step) {
           /* -------------------------------- Init ------------------------------- */
@@ -240,7 +243,7 @@ const TransferETHToXX: React.FC<TransferETHToXXProps> = ({ reset }) => {
 
           /* ---------------------------- Done ---------------------------- */
           case Steps.Done: {
-            setTimeout(() => {
+            doneTimer = setTimeout(() => {
               dispatch(
                 actions.incrementStepTo({
                   key: address,
@@ -264,6 +267,7 @@ const TransferETHToXX: React.FC<TransferETHToXXProps> = ({ reset }) => {
         console.log('Executing step', currState.tx.status.step)
         executeStep()
       }
+      return () => clearTimeout(doneTimer)
     },
     [
       address,
