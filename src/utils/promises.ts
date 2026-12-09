@@ -1,18 +1,22 @@
 import { simulateContract, writeContract } from 'wagmi/actions'
 import {
   BaseError,
+  ChainMismatchError,
   ContractFunctionRevertedError,
   InsufficientFundsError,
   SimulateContractReturnType,
   SimulateContractParameters,
+  SwitchChainError,
   UserRejectedRequestError
 } from 'viem'
-import { wagmiConfig } from '@/plugins/wagmi'
-import { SUPPORT_EMAIL } from '@/consts'
+import { activeChain, wagmiConfig } from '@/plugins/wagmi'
+import { DAPP_NETWORK, SUPPORT_EMAIL } from '@/consts'
 
 // Revert reason of RelayerFeeReceiver.payFee when msg.value != currentFee
 const FEE_CHANGED_REASON = 'Fee value is not correct'
 const MAX_ERROR_LENGTH = 140
+const CHAIN_NAME =
+  DAPP_NETWORK === 'mainnet' ? 'Ethereum mainnet' : activeChain.name
 
 const firstLineCapped = (message: string): string => {
   const line = message.split('\n')[0].trim()
@@ -28,6 +32,13 @@ export const describeWriteError = (error: unknown): string => {
   if (error instanceof BaseError) {
     if (error.walk(e => e instanceof UserRejectedRequestError)) {
       return 'You rejected the transaction in your wallet.'
+    }
+    if (
+      error.walk(
+        e => e instanceof ChainMismatchError || e instanceof SwitchChainError
+      )
+    ) {
+      return `Your wallet is on another network. Switch it to ${CHAIN_NAME}, then press Retry.`
     }
     // Nodes word a lack of ETH two ways: "insufficient funds" (-32000), which
     // viem maps, and "EVM error: OutOfFunds" (-32003), which it does not.
@@ -62,12 +73,19 @@ export const describeWriteError = (error: unknown): string => {
   return `Something went wrong. Press Retry, or email ${SUPPORT_EMAIL}.`
 }
 
+// The bridge's chain goes with every write. The simulation then runs on that
+// chain, and viem asks the wallet for its chain right before sending and
+// refuses to send if it differs, even after a switch the page never heard of.
+// Without it, a wallet on another chain got the transaction there.
 const customWriteContract = async (
   config: SimulateContractParameters
 ): Promise<string> => {
   let data: SimulateContractReturnType
   try {
-    data = await simulateContract(wagmiConfig, config)
+    data = await simulateContract(wagmiConfig, {
+      ...config,
+      chainId: activeChain.id
+    })
   } catch (error) {
     console.error(`Error simulating contract write:`, error)
     throw error
