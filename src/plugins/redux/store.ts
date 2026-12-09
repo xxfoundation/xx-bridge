@@ -1,6 +1,6 @@
 import { UnknownAction, configureStore } from '@reduxjs/toolkit'
 import { emptyState, slice } from './reducers'
-import { RootState } from './types'
+import { BridgeTx, RootState } from './types'
 
 // Combine all reducers into a single reducer function
 const rootReducer = (state: RootState | undefined, action: UnknownAction) =>
@@ -9,16 +9,19 @@ const rootReducer = (state: RootState | undefined, action: UnknownAction) =>
 // A transfer past its first step with no amount or recipient can't be shown
 // or resumed, and restoring one blanked the page. Treat it as no transfer:
 // reset only its tx, as resetTxDetails does, so a saved hash or nonce stays.
+const isUnusable = (entry: BridgeTx | undefined) =>
+  !!entry?.tx &&
+  entry.tx.status?.step > 0 &&
+  (!entry.tx.amount || !entry.tx.destinationAddress)
+
 const repairTransfers = (state: RootState): RootState => {
   if (!state?.transactions) return state
+  if (!Object.values(state.transactions).some(isUnusable)) return state
   const transactions = Object.fromEntries(
     Object.entries(state.transactions).map(([key, entry]) => {
-      const tx = entry?.tx
-      if (tx?.status?.step > 0 && (!tx.amount || !tx.destinationAddress)) {
-        console.warn('[STORAGE] Resetting a saved transfer with no amount', key)
-        return [key, { ...entry, tx: emptyState.tx }]
-      }
-      return [key, entry]
+      if (!isUnusable(entry)) return [key, entry]
+      console.warn('[STORAGE] Resetting a saved transfer with no amount', key)
+      return [key, { ...entry, tx: emptyState.tx }]
     })
   )
   return { ...state, transactions }
@@ -29,11 +32,14 @@ const loadFromLocalStorage = () => {
   try {
     const serialisedState = localStorage.getItem('persistentState')
     if (serialisedState === null) return undefined
-    console.log(
-      '[STORAGE] Loading state from localStorage',
-      JSON.parse(serialisedState)
-    )
-    return repairTransfers(JSON.parse(serialisedState))
+    const loaded = JSON.parse(serialisedState)
+    console.log('[STORAGE] Loading state from localStorage', loaded)
+    const repaired = repairTransfers(loaded)
+    // Save the repair now, not at the next change
+    if (repaired !== loaded) {
+      localStorage.setItem('persistentState', JSON.stringify(repaired))
+    }
+    return repaired
   } catch (e) {
     console.warn(e)
     return undefined
