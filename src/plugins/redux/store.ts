@@ -1,10 +1,28 @@
 import { UnknownAction, configureStore } from '@reduxjs/toolkit'
-import { slice } from './reducers'
+import { emptyState, slice } from './reducers'
 import { RootState } from './types'
 
 // Combine all reducers into a single reducer function
-const rootReducer = (state: RootState, action: UnknownAction) =>
+const rootReducer = (state: RootState | undefined, action: UnknownAction) =>
   slice.reducer(state, action)
+
+// A transfer past its first step with no amount or recipient can't be shown
+// or resumed, and restoring one blanked the page. Treat it as no transfer:
+// reset only its tx, as resetTxDetails does, so a saved hash or nonce stays.
+const repairTransfers = (state: RootState): RootState => {
+  if (!state?.transactions) return state
+  const transactions = Object.fromEntries(
+    Object.entries(state.transactions).map(([key, entry]) => {
+      const tx = entry?.tx
+      if (tx?.status?.step > 0 && (!tx.amount || !tx.destinationAddress)) {
+        console.warn('[STORAGE] Resetting a saved transfer with no amount', key)
+        return [key, { ...entry, tx: emptyState.tx }]
+      }
+      return [key, entry]
+    })
+  )
+  return { ...state, transactions }
+}
 
 // Load string from localStarage and convert into an Object
 const loadFromLocalStorage = () => {
@@ -15,7 +33,7 @@ const loadFromLocalStorage = () => {
       '[STORAGE] Loading state from localStorage',
       JSON.parse(serialisedState)
     )
-    return JSON.parse(serialisedState)
+    return repairTransfers(JSON.parse(serialisedState))
   } catch (e) {
     console.warn(e)
     return undefined
